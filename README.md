@@ -1,4 +1,4 @@
-# Terminal Chat — v0.3.0
+# Terminal Chat — v0.3.1
 
 Một project CLI thống nhất cho WhatsApp và Zalo. Shared command-line interface, tìm kiếm, phân trang, media renderer và quản lý lock; adapter, session và database riêng theo từng provider. Kế thừa WA Chat v0.2 và Zalo Chat v0.1.
 
@@ -120,6 +120,12 @@ Trong chat:
 
 Chỉ các index đang hiển thị mới được chọn. Khi tin nhắn mới đến, app không tự dịch số index đang đọc. Draft được giữ khi message/preview realtime đến.
 
+## Tên contact WhatsApp (v0.3.1)
+
+WhatsApp có thể đồng bộ chat bằng LID thay vì JID số điện thoại. CLI dùng mapping do Baileys cung cấp (history, sự kiện live và mapping cache đã lưu), tên contact, display name và push name để hiển thị tên kể cả khi cache cũ chứa ID. Tên group sender được resolve từ contact nếu có. Nếu WhatsApp chưa cung cấp tên, CLI chỉ hiển thị số điện thoại **đã có mapping**, hoặc `Unknown contact (LID ...)` — không tự suy ra số điện thoại từ LID.
+
+Sau khi nâng cấp, mở WhatsApp, đợi đồng bộ và bấm R trong danh sách. Session/database cũ được giữ nguyên; không cần logout. Mapping và tên không được WhatsApp cung cấp thì CLI chưa thể khôi phục đầy đủ. Các kịch bản này đã test bằng mock payload và SQLite cache, chưa dùng tài khoản WhatsApp thật.
+
 ## Quick Switch — TC-007
 
 Khi đang chat với một người và thread khác có tin mới, CLI hiện thông báo ngay trong terminal:
@@ -199,7 +205,7 @@ Chỉ load adapter provider đã chọn khi chạy. Provider descriptor chứa l
 npm test
 ```
 
-39 tests gồm 32 regression tests và 7 test TC-007. 32 test V0.2 bao gồm 24 regression tests và 8 test cho slash commands, recent, upload payload, optimistic update, lỗi gửi, echo dedup, clipboard bằng mock và xác nhận/hủy. Đã kiểm tra demo bằng pseudo-terminal. Chưa kiểm chứng gửi file/ảnh thật và clipboard macOS thật (mock command).
+45 tests gồm 39 regression tests và 6 test sửa đồng bộ tên WhatsApp. 32 test V0.2 bao gồm 24 regression tests và 8 test cho slash commands, recent, upload payload, optimistic update, lỗi gửi, echo dedup, clipboard bằng mock và xác nhận/hủy. Đã kiểm tra demo bằng pseudo-terminal. Chưa kiểm chứng gửi file/ảnh thật và clipboard macOS thật (mock command).
 
 Chưa dùng tài khoản WhatsApp/Zalo thật để login hoặc gửi/nhận trong quá trình tích hợp. Prebuilt Sharp đã cài và test trên Linux; macOS cần test thực tế. Cả @whiskeysockets/baileys (7.2.4) và zca-js (2.4.0) là API không chính thức có thể thay đổi hoặc gây hạn chế tài khoản; ưu tiên tài khoản test, không dùng spam hoặc bulk automation. Core giữ API behavior của các phiên bản standalone.
 

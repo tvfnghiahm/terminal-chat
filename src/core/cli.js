@@ -121,7 +121,7 @@ export class CLI {
     if(!m)return null;
     if(m.id){const key=this.identity(m);if(this.visibleIds.has(key))return null;this.visibleIds.add(key);}
     const chat=this.store.getChat(m.chat);
-    const sender=m.from_me?'You':(this.platform.isGroup(chat?.id)?(m.sender || m.participant || 'Member'):this.displayName(chat));
+    const sender=m.from_me?'You':(this.platform.isGroup(chat?.id)?(this.platform.senderName?.(this.store,m) || m.sender || m.participant || 'Member'):this.displayName(chat));
     const kind=this.mediaEnabled?this.platform.mediaKind(m.raw):null;
     let entry=null;
     if(kind){

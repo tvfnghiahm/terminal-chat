@@ -50,6 +50,7 @@ export class WhatsApp extends EventEmitter {
       }
       if(update.connection==='open') {
         this.attempt=0; this.setStatus('Connected');
+        void this.restoreCachedMappings(sock);
       }
       if(update.connection==='close') {
         this.socket=null;
@@ -84,13 +85,15 @@ export class WhatsApp extends EventEmitter {
       });
       for(const msg of newMessages) this.emit('message',msg);
     };
-    sock.ev.on('messaging-history.set',guard(({chats=[],contacts=[],messages:items=[]})=>{
+    sock.ev.on('messaging-history.set',guard(({chats=[],contacts=[],messages:items=[],lidPnMappings=[]})=>{
       this.store.transaction(()=>{
+        for(const pair of lidPnMappings)this.store.alias(pair?.lid,pair?.pn);
         for(const c of contacts) this.store.contact(c);
         for(const c of chats) this.store.chat(c);
         for(const m of items) this.store.message(m,{encode:this.encode});
       }); changed();
     }));
+    sock.ev.on('lid-mapping.update',guard(pair=>{this.store.transaction(()=>this.store.alias(pair?.lid,pair?.pn));changed();}));
     sock.ev.on('chats.upsert',guard(items=>{this.store.transaction(()=>items.forEach(c=>this.store.chat(c))); changed();}));
     sock.ev.on('chats.update',guard(items=>{this.store.transaction(()=>items.forEach(c=>this.store.chat(c))); changed();}));
     sock.ev.on('chats.delete',guard(items=>{this.store.transaction(()=>items.forEach(id=>this.store.deleteChat(id))); changed();}));
@@ -99,6 +102,23 @@ export class WhatsApp extends EventEmitter {
     sock.ev.on('groups.upsert',guard(items=>{this.store.transaction(()=>items.forEach(c=>this.store.chat({id:c.id,subject:c.subject}))); changed();}));
     sock.ev.on('groups.update',guard(items=>{this.store.transaction(()=>items.forEach(c=>this.store.chat({id:c.id,subject:c.subject}))); changed();}));
     sock.ev.on('messages.upsert',guard(({messages:items,type})=>{messages(items,type==='notify'); changed();}));
+  }
+  // Reuse mappings already persisted by Baileys from previous sessions.
+  // This is a local key-store lookup, not a contact enumeration request.
+  async restoreCachedMappings(sock){
+    const mapping=sock.signalRepository?.lidMapping;
+    if(!mapping?.getPNsForLIDs)return;
+    try{
+      const lids=this.store.cachedLids();
+      for(let i=0;i<lids.length;i+=100){
+        const pairs=await mapping.getPNsForLIDs(lids.slice(i,i+100));
+        if(this.stopping||this.socket!==sock)return;
+        if(pairs?.length){
+          this.store.transaction(()=>{for(const pair of pairs)this.store.alias(pair?.lid,pair?.pn);});
+          this.emit('changed');
+        }
+      }
+    }catch{/* a missing mapping is normal; continue with names available */}
   }
   failed(err) {
     this.setStatus('Disconnected');

@@ -55,3 +55,29 @@ test('WhatsApp adapter: history, live event, send, cached raw, logout (mock sock
     assert.equal(store.chats().length,0);
   } finally {await client.stop();store.close();rmSync(temp,{recursive:true,force:true});}
 });
+
+test('adapter sync consumes history mappings, live mapping events and existing Baileys mapping cache',async()=>{
+  const temp=mkdtempSync(join(tmpdir(),'wa-name-'));
+  const store=new Store(),client=new WhatsApp(store,temp);
+  const ev=new EventEmitter();
+  const firstLid='111@lid',secondLid='222@lid',thirdLid='333@lid';
+  const firstPn='1001@s.whatsapp.net',secondPn='1002@s.whatsapp.net',thirdPn='1003@s.whatsapp.net';
+  store.chat({id:firstLid});store.contact({id:firstPn,name:'Cached mapping name'});
+  const requests=[];
+  const sock={ev,end(){},signalRepository:{lidMapping:{getPNsForLIDs:async ids=>{requests.push(ids);return [{lid:firstLid,pn:'1001:0@s.whatsapp.net'}];}}}};
+  client.wa={default:()=>sock,useMultiFileAuthState:async()=>({state:{},saveCreds:async()=>{}}),Browsers:{macOS:()=>[]},DisconnectReason:{}};
+  client.encode=JSON.stringify;client.logger={};
+  try{
+    await client.connect();ev.emit('connection.update',{connection:'open'});
+    await new Promise(r=>setImmediate(r));
+    assert.deepEqual(requests,[[firstLid]]);
+    assert.equal(store.getChat(firstLid).name,'Cached mapping name');
+    ev.emit('messaging-history.set',{lidPnMappings:[{lid:secondLid,pn:secondPn}],contacts:[{id:secondPn,name:'History mapped name'}],chats:[{id:secondLid}],messages:[]});
+    assert.equal(store.getChat(secondLid).name,'History mapped name');
+    ev.emit('contacts.upsert',[{id:thirdPn,name:'Live mapped name'}]);
+    ev.emit('chats.upsert',[{id:thirdLid}]);
+    ev.emit('lid-mapping.update',{lid:thirdLid,pn:thirdPn});
+    assert.equal(store.getChat(thirdLid).name,'Live mapped name');
+    assert.equal(store.chats().length,3);
+  }finally{await client.stop();store.close();rmSync(temp,{recursive:true,force:true});}
+});
