@@ -1,0 +1,26 @@
+{
+  "name": "terminal-chat",
+  "version": "0.3.0",
+  "private": true,
+  "description": "A local-first interactive CLI for WhatsApp and Zalo",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "bin": {
+    "terminal-chat": "./src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "demo": "node src/index.js --demo",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.2.4",
+    "zca-js": "2.4.0",
+    "jsqr": "1.4.0",
+    "pino": "^9.0.0",
+    "qrcode-terminal": "0.12.0",
+    "sharp": "0.34.5"
+  }
+}
