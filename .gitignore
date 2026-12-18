@@ -1,0 +1,12 @@
+node_modules/
+*.sqlite
+*.sqlite-*
+auth/
+session.json
+login-qr.png
+*.tmp
+.env
+.wa-chat/
+.zalo-chat/
+.DS_Store
+*.zip
