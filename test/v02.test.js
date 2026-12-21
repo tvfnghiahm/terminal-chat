@@ -18,7 +18,7 @@ const png=()=>sharp({create:{width:8,height:5,channels:3,background:'red'}}).png
 const tick=()=>new Promise(r=>setImmediate(r));
 test('slash parsing, autocomplete and quoted/space paths without shell evaluation',()=>{
   assert.deepEqual(completeCommand('/im'),[['/image '],'/im']);
-  assert.deepEqual(completeCommand('/'),[['/help','/image','/file','/paste','/media','/read','/unread'],'/']);
+  assert.deepEqual(completeCommand('/'),[['/help','/image','/file','/paste','/media','/read','/unread','/sync'],'/']);
   assert.deepEqual(parseCommand('/FILE "a b.pdf"'),{name:'/file',arg:'"a b.pdf"'});
   assert.equal(parseCommand('hello'),null);
   assert.ok(localPath('"a b.pdf"').endsWith('/a b.pdf'));

@@ -25,7 +25,7 @@ try{
     store=platform.createStore(data.db);chmodSync(data.db,0o600);
     client=platform.createClient(store,data.dir);
   }
-  cli=new CLI(store,client,{platform,demo:args.demo,media:args.media,onClose:release});
+  cli=new CLI(store,client,{platform,demo:args.demo,media:args.media,onClose:()=>{release();if(client.historySyncBusy)setImmediate(()=>process.exit(0));}});
   process.on('SIGTERM',()=>cli.exit());
   process.on('SIGHUP',()=>cli.exit());
   await cli.start();

@@ -1,4 +1,4 @@
-# Terminal Chat — v0.3.2
+# Terminal Chat — v0.3.3
 
 Một project CLI thống nhất cho WhatsApp và Zalo. Shared command-line interface, tìm kiếm, phân trang, media renderer và quản lý lock; adapter, session và database riêng theo từng provider. Kế thừa WA Chat v0.2 và Zalo Chat v0.1.
 
@@ -102,6 +102,7 @@ Khi session bị xóa/revoke, nếu muốn tiếp tục dùng account khác, dù
 | Q | Thoát, giữ session |
 | /read hoặc /read next | Mở thread chưa đọc gần nhất |
 | /unread | Danh sách thread chưa đọc và số tin |
+| /sync [days] | Zalo: đồng bộ lịch sử từ điện thoại (mặc định 7 ngày) |
 
 Trong chat:
 
@@ -119,6 +120,13 @@ Trong chat:
 - Ctrl+C: thoát.
 
 Chỉ các index đang hiển thị mới được chọn. Khi tin nhắn mới đến, app không tự dịch số index đang đọc. Draft được giữ khi message/preview realtime đến.
+
+## Đồng bộ lịch sử Zalo từ điện thoại (v0.3.3)
+
+- Trong danh sách chat hoặc trong chat, chạy `/sync` (7 ngày) hoặc `/sync 14` (từ 1 đến 14 ngày). Mở Zalo trên điện thoại, giữ online và xác nhận yêu cầu nếu hiện lên. Không cần logout/QR lại nếu phiên vẫn hoạt động.
+- API `syncMessages` của zca-js lấy các conversation và tin nhắn từ điện thoại, khác với lịch sử giới hạn qua listener. Trong khi chờ, CLI vẫn nhận/gửi tin. Chỉ lưu tối đa 50 tin được hỗ trợ mới nhất mỗi chat và 1.000 tin mỗi lần sync; SDK có thể tải nhiều hơn trong khoảng ngày được chọn. Không tự sync lịch sử điện thoại khi đăng nhập.
+- Cache không tạo unread/thông báo mới cho tin cũ; tránh trùng theo message ID, giữ nickname và timestamp mới hơn. Tin không resolve được sender/thread hoặc loại không được hỗ trợ sẽ bỏ qua. Ảnh, sticker, file và các media lịch sử được lưu nhãn, chưa có preview từ sync điện thoại. Tin tự hủy không lưu nội dung.
+- Sau khi hoàn thành, nhấn R trong danh sách Recent Chats hoặc Esc rồi mở lại chat. Nếu sync lỗi/thiếu, kiểm tra điện thoại và thử lại với khoảng ít ngày hơn. Demo có dữ liệu sync mẫu. Chưa kiểm chứng với tài khoản Zalo thật.
 
 ## Tên gợi nhớ Zalo (v0.3.2)
 
@@ -179,7 +187,7 @@ Cả hai provider hiển thị ảnh/sticker thường bằng Unicode half-block
 
 Hỗ trợ gửi text, ảnh/file local và ảnh clipboard; nhận/preview ảnh/sticker. Chưa hỗ trợ tải file đính kèm nhận được, ghi âm/cuộc gọi. Message sửa/thu hồi và expiry cũng chưa được đồng bộ hoàn chỉnh.
 
-WhatsApp nhận history mà linked device cung cấp, không đảm bảo đầy đủ. Zalo yêu cầu một đợt lịch sử qua listener mỗi loại chat (tối đa 300 tin cá nhân, 300 tin group mỗi lần kết nối); đồng bộ bạn bè/nhóm để chọn recipient dù chat chưa có history. Recent Chats mặc định chỉ hiện conversation có timestamp từ message đã sync/cache, sắp xếp mới nhất trước. API Zalo không cung cấp danh sách recent chính thức nên có thể thiếu các chat chưa sync. C chuyển sang toàn bộ danh bạ/nhóm, H quay về recent, S tìm toàn bộ. R làm mới snapshot từ cache hiện tại; index đang hiển thị không tự đổi khi đã có danh sách. Cả hai hiển thị 50 tin cache gần nhất khi mở chat, unread count ở local, không chủ động gửi read receipts.
+WhatsApp nhận history mà linked device cung cấp, không đảm bảo đầy đủ. Zalo yêu cầu một đợt lịch sử qua listener mỗi loại chat (tối đa 300 tin cá nhân, 300 tin group mỗi lần kết nối); đồng bộ bạn bè/nhóm để chọn recipient dù chat chưa có history. Recent Chats mặc định chỉ hiện conversation có timestamp từ message đã sync/cache, sắp xếp mới nhất trước. Recent có thể thiếu các chat chưa sync; dùng /sync để bổ sung lịch sử và conversation từ điện thoại. C chuyển sang toàn bộ danh bạ/nhóm, H quay về recent, S tìm toàn bộ. R làm mới snapshot từ cache hiện tại; index đang hiển thị không tự đổi khi đã có danh sách. Cả hai hiển thị 50 tin cache gần nhất khi mở chat, unread count ở local, không chủ động gửi read receipts.
 
 ## Kiến trúc
 
@@ -211,7 +219,7 @@ Chỉ load adapter provider đã chọn khi chạy. Provider descriptor chứa l
 npm test
 ```
 
-49 tests gồm 45 regression tests và 4 test đồng bộ tên gợi nhớ Zalo (pagination, thay đổi/xóa, cache và lỗi sync). 32 test V0.2 bao gồm 24 regression tests và 8 test cho slash commands, recent, upload payload, optimistic update, lỗi gửi, echo dedup, clipboard bằng mock và xác nhận/hủy. Đã kiểm tra demo bằng pseudo-terminal. Chưa kiểm chứng gửi file/ảnh thật và clipboard macOS thật (mock command).
+54 tests gồm 49 regression tests và 5 test mới cho đồng bộ lịch sử điện thoại (schema, cache/giới hạn, lỗi và CLI). 32 test V0.2 bao gồm 24 regression tests và 8 test cho slash commands, recent, upload payload, optimistic update, lỗi gửi, echo dedup, clipboard bằng mock và xác nhận/hủy. Đã kiểm tra demo bằng pseudo-terminal. Chưa kiểm chứng gửi file/ảnh thật và clipboard macOS thật (mock command).
 
 Chưa dùng tài khoản WhatsApp/Zalo thật để login hoặc gửi/nhận trong quá trình tích hợp. Prebuilt Sharp đã cài và test trên Linux; macOS cần test thực tế. Cả @whiskeysockets/baileys (7.2.4) và zca-js (2.4.0) là API không chính thức có thể thay đổi hoặc gây hạn chế tài khoản; ưu tiên tài khoản test, không dùng spam hoặc bulk automation. Core giữ API behavior của các phiên bản standalone.
 

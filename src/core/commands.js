@@ -5,7 +5,8 @@ export const COMMANDS={
   '/paste':'Preview and send a clipboard image',
   '/media':'Preview a received image or sticker by number',
   '/read':'Open the most recent unread chat; /read next opens the next remaining one',
-  '/unread':'List unread chats and counts'
+  '/unread':'List unread chats and counts',
+  '/sync':'Zalo: sync phone history (default 7 days, /sync 1-14)'
 };
 export function completeCommand(line,allowed=Object.keys(COMMANDS)){
   const readArg=/^\/read\s+([^\s]*)$/i.exec(line);

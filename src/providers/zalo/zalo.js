@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { writeFileSync,rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { Zalo, LoginQRCallbackEventType as QR, ThreadType } from 'zca-js';
+import { Zalo, LoginQRCallbackEventType as QR, ThreadType, SyncDeviceStatus } from 'zca-js';
 import { threadKey,parseThread,normalizeMessage,validUid,timestamp } from './store.js';
 import { MAX_MEDIA_BYTES,readBounded } from '../../core/media.js';
 import { attachmentLabel, prepareImage } from '../../core/attachments.js';
@@ -9,6 +9,7 @@ import { extname } from 'node:path';
 import { mediaKind } from './media-kind.js';
 import { qrTerminal } from './qr.js';
 import { readSession,saveSession } from './session.js';
+import { HISTORY_SYNC_DEFAULT_DAYS,validSyncDays,importSyncedHistory } from './history.js';
 
 // Only actual Zalo-hosted media, no arbitrary chat URLs, cookies or redirects to other hosts.
 const mediaDomains=['zdn.vn','zalo.me','zaloapp.com'];
@@ -48,7 +49,7 @@ export class ZaloClient extends EventEmitter {
     this.store=store;this.dir=dir;this.sessionPath=join(dir,'session.json');this.qrPath=join(dir,'login-qr.png');
     this.factory=factory;this.qrRender=qrRender;this.fetcher=fetcher;
     this.status='Connecting';this.active=null;this.stopping=false;this.api=null;this.attempt=0;
-    this.controller=new AbortController();this.qrEpoch=0;this.directoryBusy=false;
+    this.controller=new AbortController();this.qrEpoch=0;this.directoryBusy=false;this.historySyncBusy=false;this.cipherReady=false;
   }
   setStatus(status){this.status=status;this.emit('status',status);}
   async start(){
@@ -119,12 +120,12 @@ export class ZaloClient extends EventEmitter {
     const current=()=>!this.stopping&&this.api===api;
     listener.on('connected',()=>{
       if(!current())return;
-      this.attempt=0;this.historyRequested=false;this.historyBudget={0:300,1:300};this.historyNotified=new Set();
+      this.attempt=0;this.cipherReady=false;this.historyRequested=false;this.historyBudget={0:300,1:300};this.historyNotified=new Set();
       this.setStatus('Connected');
       clearTimeout(this.historyTimer);
       this.historyTimer=setTimeout(()=>this.requestHistory(api),1000);
     });
-    listener.on('cipher_key',()=>{if(current())this.requestHistory(api);});
+    listener.on('cipher_key',()=>{if(current()){this.cipherReady=true;this.requestHistory(api);}});
     listener.on('message',message=>{
       if(!current())return;
       try{
@@ -144,10 +145,10 @@ export class ZaloClient extends EventEmitter {
         if(latest.length&&!this.historyNotified.has(type)){this.historyNotified.add(type);this.emit('historyReady',type);}
       }catch{this.emit('notice','Some recent history could not be saved.');}
     });
-    listener.on('disconnected',()=>{if(current()){clearTimeout(this.historyTimer);this.setStatus('Disconnected');}});
+    listener.on('disconnected',()=>{if(current()){this.cipherReady=false;clearTimeout(this.historyTimer);this.setStatus('Disconnected');}});
     listener.on('closed',code=>{
       if(!current())return;
-      clearTimeout(this.historyTimer);
+      this.cipherReady=false;clearTimeout(this.historyTimer);
       // Do not fight another device/session or reconnect after a kick.
       if(code===1000||code===3000||code===3003||this.attempt>=5){
         this.setStatus('Disconnected');this.emit('notice','Zalo listener closed ('+Number(code)+'). Quit and reopen the CLI if needed.');return;
@@ -166,6 +167,39 @@ export class ZaloClient extends EventEmitter {
     // One request per type; never walk history pages or call broken group-history endpoint.
     try{api.listener.requestOldMessages(ThreadType.User);}catch{}
     try{api.listener.requestOldMessages(ThreadType.Group);}catch{}
+  }
+  async syncHistory(days=HISTORY_SYNC_DEFAULT_DAYS){
+    if(!validSyncDays(days))throw new Error('Usage: /sync [1-14 days]');
+    if(this.historySyncBusy)throw new Error('History sync is already running. Check your phone.');
+    const api=this.api;
+    if(this.stopping||!api||this.status!=='Connected'||!this.cipherReady)throw new Error('Wait for Zalo to connect, then try /sync again.');
+    if(typeof api.syncMessages!=='function')throw new Error('Phone history sync is unavailable in this SDK.');
+    this.historySyncBusy=true;
+    const current=()=>!this.stopping&&this.api===api;
+    const start=Date.now(),from=start-days*86400000;
+    let waiting=false;
+    try{
+      this.emit('notice','Syncing the last '+days+' day(s). Open Zalo on your phone and approve the sync if prompted.');
+      const result=await api.syncMessages({from,deviceName:'Terminal Chat',messages:true,onProgress:progress=>{
+        if(!current())return;
+        if(progress.type==='device_status'&&progress.status===SyncDeviceStatus.WaitingConfirm&&!waiting){
+          waiting=true;this.emit('notice','Waiting for approval on your phone…');
+        }else if(progress.type==='conversations'&&Number.isSafeInteger(progress.total)){
+          this.emit('notice','Phone sync: '+progress.total+' conversations found.');
+        }
+      }});
+      if(!current())return;
+      const stats=importSyncedHistory(this.store,result,{ownId:this.ownId,from,to:Date.now()});
+      this.emit('changed');
+      this.emit('notice','History sync '+(stats.errors?'partially complete':'complete')+': '+stats.imported+' new message(s), '+stats.chats+' chat(s).'
+        +(stats.limited?' '+stats.limited+' beyond cache limit.':'')
+        +(stats.skipped?' '+stats.skipped+' unsupported/out-of-range.':'')
+        +(stats.errors?' '+stats.errors+' sync error(s); some history may be missing.':'')
+        +' Press R in the list, or reopen the chat to view history.');
+      return stats;
+    }catch{
+      if(current())throw new Error('Could not sync phone history. Keep Zalo online, approve the request and try /sync again. Existing cache retained.');
+    }finally{this.historySyncBusy=false;}
   }
   async refreshAliases(api=this.api){
     if(!api||this.stopping||this.api!==api||typeof api.getAliasList!=='function')return;
@@ -296,6 +330,7 @@ export class ZaloClient extends EventEmitter {
     throw err||new Error('No supported media URL; open in Zalo.');
   }
   async logout(){
+    if(this.historySyncBusy)throw new Error('Wait until history sync finishes before logging out.');
     if(!this.api)throw new Error('Not logged in. Quit and manage sessions in Zalo on your phone.');
     const api=this.api;
     this.stopping=true;clearTimeout(this.historyTimer);clearTimeout(this.reconnectTimer);

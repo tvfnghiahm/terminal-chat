@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { demoMedia } from '../../core/media.js';
+import { HISTORY_SYNC_DEFAULT_DAYS,validSyncDays,importSyncedHistory } from './history.js';
 import { mediaKind } from './media-kind.js';
 
 export class Demo extends EventEmitter {
@@ -22,6 +23,14 @@ export class Demo extends EventEmitter {
     }
     this.store.chat({id:'user:555',name:'New contact (no history)'});
     this.status='Connected';this.emit('status',this.status);this.emit('changed');
+  }
+  async syncHistory(days=HISTORY_SYNC_DEFAULT_DAYS){
+    if(!validSyncDays(days))throw new Error('Usage: /sync [1-14 days]');
+    const now=Date.now(),ts=now-3600000;
+    const result={conversations:[{threadId:'555',type:0,lastTs:ts,messages:[{msgId:'99001',cliMsgId:'99001',uidFrom:'555',ts,msgType:1,status:5,content:'Demo: tin nhắn trước khi đăng nhập'}]}],errors:[]};
+    const stats=importSyncedHistory(this.store,result,{ownId:'999',from:now-days*86400000,to:now});
+    this.emit('changed');
+    this.emit('notice','Demo history sync: '+stats.imported+' new sample message(s). Press R or reopen the chat.');
   }
   async openChat(id){this.active=id;}
   async downloadPreview(row){return demoMedia(mediaKind(row.raw));}

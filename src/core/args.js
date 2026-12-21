@@ -1,4 +1,4 @@
-export const VERSION='0.3.2';
+export const VERSION='0.3.3';
 export const HELP=`Terminal Chat ${VERSION}
 
 Usage:
@@ -15,6 +15,7 @@ Options:
 Chat list: number + Enter, R refresh, S <name> search,
            N/P page, L logout, Q quit; Zalo C contacts/H recent
 Unread:    /read [next], /unread (from chat or list)
+Zalo:      /sync [days] (1-14, default 7, from chat or list)
 Chat:      text + Enter, /help, /image, /file, /paste, /media, Tab, Esc back
 `;
 export function parseArgs(args) {

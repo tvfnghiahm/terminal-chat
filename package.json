@@ -1,6 +1,6 @@
 {
   "name": "terminal-chat",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "A local-first interactive CLI for WhatsApp and Zalo",
   "type": "module",

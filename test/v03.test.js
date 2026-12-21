@@ -84,3 +84,28 @@ for(const platform of [wa,zalo]){
     }finally{await cli.exit();}
   });
 }
+
+test('Zalo /sync works from chat and list without blocking input, invalid args are local, WhatsApp does not expose the command',async()=>{
+  const w=fixture(wa),calls=[];
+  const complete=(cli,line)=>new Promise((resolve,reject)=>cli.rl.completer(line,(err,result)=>err?reject(err):resolve(result)));
+  const client=new EventEmitter(),store=zalo.createStore(':memory:');
+  const input=new PassThrough(),output=new PassThrough();let log='';output.on('data',c=>log+=c);
+  client.status='Connected';client.stop=async()=>{};client.openChat=async()=>{};
+  client.syncHistory=days=>{calls.push(days);return new Promise(()=>{});};
+  const sent=[];client.send=async(id,text)=>{sent.push(text);return {chat:id,id:'sent',from_me:1};};
+  store.chat({id:'user:111',name:'Test',last:10});
+  const cli=new CLI(store,client,{platform:zalo,media:false,input,output});
+  try{
+    cli.list();assert.match(log,/\/sync \[days\]/);
+    assert.deepEqual(await complete(cli,'/sy'),[['/sync '],'/sy']);
+    await cli.handle('/sync 14');await tick();
+    await cli.handle('/sync 15');await tick();
+    assert.match(log,/Usage: \/sync/);
+    cli.enterChat('user:111');
+    await cli.handle('/sync');await cli.handle('hello');await tick();
+    assert.deepEqual(calls,[14,undefined]);assert.deepEqual(sent,['hello']);
+    await w.cli.handle('/help');assert.doesNotMatch(w.log(),/\/sync/);
+    assert.deepEqual(await complete(w.cli,'/sy'),[[],'/sy']);
+    await w.cli.handle('/sync');assert.match(w.log(),/only available for Zalo/);
+  }finally{await cli.exit();await w.cli.exit();}
+});

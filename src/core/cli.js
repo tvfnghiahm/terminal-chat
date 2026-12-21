@@ -15,7 +15,10 @@ export class CLI {
     this.previewPending=new Set();this.previewQueue=Promise.resolve();
     this.listMode='recent';this.outbox=[];this.sending=null;this.visibleIds=new Set();this.capture=null;this.captureEpoch=0;
     this.colorEnabled=!Object.hasOwn(process.env,'NO_COLOR');
-    this.rl=readline.createInterface({input,output,terminal:Boolean(input.isTTY&&output.isTTY),historySize:0,prompt:'',completer:line=>this.view==='chat'?completeCommand(line):this.view==='list'?completeCommand(line,['/read','/unread']):[[],line]});
+    this.canSyncHistory=platform.id==='zalo'&&typeof client.syncHistory==='function';
+    this.chatCommands=Object.keys(COMMANDS).filter(cmd=>cmd!=='/sync'||this.canSyncHistory);
+    this.listCommands=['/read','/unread',...(this.canSyncHistory?['/sync']:[])];
+    this.rl=readline.createInterface({input,output,terminal:Boolean(input.isTTY&&output.isTTY),historySize:0,prompt:'',completer:line=>this.view==='chat'?completeCommand(line,this.chatCommands):this.view==='list'?completeCommand(line,this.listCommands):[[],line]});
     // Readline echoes a submitted line before firing 'line'. Capture its
     // wrapped height before the editor clears it, then replace it in chat.
     this.beforeKey=(_str,key)=>{
@@ -107,6 +110,7 @@ export class CLI {
     this.print('\n  R. Refresh list    L. Logout    Q. Quit    S <name>. Search');
     if(this.platform.id==='zalo')this.print('  C. Contacts & Groups    H. Recent Chats');
     this.print('  /read. Open newest unread chat    /unread. List unread chats');
+    if(this.canSyncHistory)this.print('  /sync [days]. Sync older messages from phone');
     this.prompt();
   }
   displayName(c){return c?safeLine(this.platform.displayName(c)):'Chat';}
@@ -271,6 +275,15 @@ export class CLI {
     this.print('  /read to open the most recent unread chat.');
     this.prompt();
   }
+  handleSyncCommand({arg}){
+    if(!this.canSyncHistory)return this.notice('Phone history sync is only available for Zalo.');
+    if(arg&&!/^(?:[1-9]|1[0-4])$/.test(arg))return this.notice('Usage: /sync [1-14 days] (default 7)');
+    // Keep the prompt and normal messaging responsive during phone approval.
+    void Promise.resolve().then(()=>this.client.syncHistory(arg?Number(arg):undefined)).catch(err=>{
+      if(!this.closing)this.notice('Error: '+safeLine(err.message||err));
+    });
+    this.prompt();
+  }
   async handle(line) {
     this.shown=false;
     if(this.busy||this.closing)return;
@@ -295,14 +308,15 @@ export class CLI {
     }
     if(this.view==='list'){
       const command=parseCommand(clean);
+      if(command?.name==='/sync')return this.handleSyncCommand(command);
       if(command&&['/read','/unread'].includes(command.name))return this.handleUnreadCommand(command);
-      if(/^q$/i.test(clean)){if(this.outbox.length)return this.notice('Wait for queued messages before quitting. Ctrl+C to force exit.');return this.exit();}
+      if(/^q$/i.test(clean)){if(this.client.historySyncBusy)return this.notice('Wait for history sync to finish, or Ctrl+C to quit.');if(this.outbox.length)return this.notice('Wait for queued messages before quitting. Ctrl+C to force exit.');return this.exit();}
       if(this.platform.id==='zalo'&&/^[ch]$/i.test(clean)){this.listMode=clean.toLowerCase()==='c'?'contacts':'recent';this.search='';return this.list();}
       if(/^r$/i.test(clean)){this.search='';this.list();return;}
       if(/^n$/i.test(clean)){this.page++;return this.list(false,{keepPage:true,keepSnapshot:true});}
       if(/^p$/i.test(clean)){this.page=Math.max(0,this.page-1);return this.list(false,{keepPage:true,keepSnapshot:true});}
       if(/^s\s+.+/i.test(clean)){this.search=clean.slice(1).trim();return this.list();}
-      if(/^l$/i.test(clean)){if(this.outbox.length)return this.notice('Wait for queued messages before logout.');this.view='logout';return this.prompt();}
+      if(/^l$/i.test(clean)){if(this.client.historySyncBusy)return this.notice('Wait for history sync to finish before logout.');if(this.outbox.length)return this.notice('Wait for queued messages before logout.');this.view='logout';return this.prompt();}
       if(/^\d+$/.test(clean)) {
         const c=this.snapshot[Number(clean)-1];
         if(c&&Number(clean)>this.page*this.pageSize&&Number(clean)<=(this.page+1)*this.pageSize)return this.enterChat(c.id);
@@ -315,7 +329,8 @@ export class CLI {
       if(command){
         const {name,arg}=command;
         if(name==='/read'||name==='/unread')return this.handleUnreadCommand(command);
-        if(name==='/help'){for(const [cmd,help] of Object.entries(COMMANDS))this.print(this.paint(cmd,'36')+'  '+help);return this.prompt();}
+        if(name==='/sync')return this.handleSyncCommand(command);
+        if(name==='/help'){for(const cmd of this.chatCommands)this.print(this.paint(cmd,'36')+'  '+COMMANDS[cmd]);return this.prompt();}
         if(name==='/image'||name==='/file'||name==='/paste'){
           if(name!=='/paste'&&!arg)return this.notice('Usage: '+name+' <local path>');
           if(name==='/paste'&&arg)return this.notice('Usage: /paste');
