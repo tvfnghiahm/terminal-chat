@@ -39,3 +39,37 @@ test('store: sort recent, unread, dedup, clear and reopen',()=>{
     s.clear();assert.equal(s.chats().length,0);s.close();
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('Zalo saved nickname overrides profile name in chats, group sender and search without rewriting original names',async()=>{
+  const {platform}=await import('../../src/providers/zalo/index.js');
+  const {filteredChats}=await import('../../src/core/commands.js');
+  const s=new Store();
+  try{
+    const uid='1234567890123456789',id='user:'+uid,group='group:'+uid;
+    s.chat({id,name:'Nguyễn Văn Minh',last:10});
+    s.chat({id:group,name:'Team'});
+    s.replaceAliases([{userId:uid,alias:'Bạn thân'}]);
+    assert.equal(s.getChat(id).name,'Bạn thân');
+    assert.equal(s.getChat(id).title,'Nguyễn Văn Minh');
+    assert.equal(s.getChat(group).name,'Team');
+    assert.equal(platform.senderName(s,{participant:uid,sender:'Original'}),'Bạn thân');
+    assert.equal(platform.senderName(s,{participant:'111',sender:'Original'}),'Original');
+    assert.deepEqual(filteredChats(s,platform,'recent','ban than',c=>c.name).map(c=>c.id),[id]);
+    assert.deepEqual(filteredChats(s,platform,'recent','nguyen van minh',c=>c.name).map(c=>c.id),[id]);
+    s.chat({id,name:'Profile updated'});
+    assert.equal(s.getChat(id).name,'Bạn thân');
+    s.replaceAliases([]);assert.equal(s.getChat(id).name,'Profile updated');
+  }finally{s.close();}
+});
+test('alias snapshot persists across restart and clears on logout; invalid snapshot preserves previous alias',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'zalo-alias-test-'));
+  try{
+    const path=join(dir,'chat.sqlite');let s=new Store(path);
+    s.chat({id:'user:123',name:'Original',last:1});
+    s.replaceAliases([{userId:'123',alias:'Nickname'}]);
+    assert.throws(()=>s.replaceAliases([{userId:'bad',alias:'invalid'}]),/Invalid alias entry/);
+    s.close();s=new Store(path);
+    assert.equal(s.getChat('user:123').name,'Nickname');
+    s.clear();assert.equal(s.aliasName('123'),null);s.close();
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

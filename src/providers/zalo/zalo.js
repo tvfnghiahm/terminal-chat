@@ -167,6 +167,33 @@ export class ZaloClient extends EventEmitter {
     try{api.listener.requestOldMessages(ThreadType.User);}catch{}
     try{api.listener.requestOldMessages(ThreadType.Group);}catch{}
   }
+  async refreshAliases(api=this.api){
+    if(!api||this.stopping||this.api!==api||typeof api.getAliasList!=='function')return;
+    const current=()=>!this.stopping&&this.api===api;
+    // The SDK exposes {items: [{userId, alias}], updateTime}, count and page.
+    // Bound startup requests and leave the previous cache intact on any
+    // partial/malformed response, including repeated pages.
+    const count=100,maxPages=20,items=[],seen=new Set();
+    try{
+      for(let page=1;page<=maxPages;page++){
+        const result=await api.getAliasList(count,page);
+        if(!current())return;
+        if(!Array.isArray(result?.items)||result.items.length>count)throw new Error('Invalid alias page.');
+        for(const item of result.items){
+          const uid=validUid(item?.userId);
+          if(!uid||typeof item?.alias!=='string'||seen.has(uid))throw new Error('Invalid or duplicate alias entry.');
+          seen.add(uid);
+          if(uid!==this.ownId)items.push({userId:uid,alias:item.alias});
+        }
+        if(result.items.length<count){
+          this.store.replaceAliases(items);
+          this.emit('changed');
+          return;
+        }
+      }
+      throw new Error('Alias page limit reached.');
+    }catch{if(current())this.emit('notice','Could not sync all Zalo nicknames. Previously cached names retained.');}
+  }
   async refreshDirectory(){
     const api=this.api;
     if(!api||this.stopping||this.directoryBusy)return;
@@ -184,6 +211,8 @@ export class ZaloClient extends EventEmitter {
           }
         });this.emit('changed');
       }
+      await this.refreshAliases(api);
+      if(!current())return;
       let groups;
       try{groups=await api.getAllGroups();}catch{if(current())this.emit('notice','Could not refresh groups. Recent group chats remain available.');}
       if(!current())return;

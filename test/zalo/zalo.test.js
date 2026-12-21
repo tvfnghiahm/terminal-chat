@@ -66,3 +66,44 @@ test('valid persisted session restored without QR',async()=>{
   try{await client.start();assert.ok(restored);assert.ok(store.getChat('user:888'));}
   finally{await client.stop();store.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('sync nickname pages on directory refresh; update and remove aliases while preserving original profile names',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'zalo-alias-sync-'));
+  const store=new Store(),{api}=mockAccount();
+  const client=new ZaloClient(store,dir);client.api=api;client.ownId='99';
+  const calls=[];
+  try{
+    api.getAliasList=async(count,page)=>{
+      calls.push([count,page]);
+      return {items:page===1?Array.from({length:100},(_,i)=>({userId:String(1000+i),alias:'Alias '+i})):[{userId:'123',alias:'Biệt danh'}],updateTime:'123'};
+    };
+    await client.refreshDirectory();
+    assert.deepEqual(calls,[[100,1],[100,2]]);
+    assert.equal(store.getChat('user:123').name,'Biệt danh');
+    assert.equal(store.getChat('user:123').title,'Minh');
+    assert.equal(store.chats().length,2); // nicknames alone don't create phantom threads
+    assert.equal(store.aliasName('1000'),'Alias 0');
+    api.getAliasList=async()=>({items:[{userId:'123',alias:'Tên mới'}],updateTime:'124'});
+    await client.refreshAliases();
+    assert.equal(store.getChat('user:123').name,'Tên mới');
+    assert.equal(store.aliasName('1000'),null);
+    api.getAliasList=async()=>({items:[],updateTime:'125'});
+    await client.refreshAliases();
+    assert.equal(store.getChat('user:123').name,'Minh');
+  }finally{await client.stop();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+test('failed, malformed or repeated alias page does not erase cached nickname',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'zalo-alias-fail-'));
+  const store=new Store(),{api}=mockAccount(),client=new ZaloClient(store,dir);client.api=api;client.ownId='99';
+  store.replaceAliases([{userId:'123',alias:'Cached nickname'}]);
+  const notices=[];client.on('notice',v=>notices.push(v));
+  try{
+    api.getAliasList=async()=>{throw new Error('offline');};
+    await client.refreshAliases();assert.equal(store.aliasName('123'),'Cached nickname');
+    api.getAliasList=async()=>({items:null});
+    await client.refreshAliases();assert.equal(store.aliasName('123'),'Cached nickname');
+    api.getAliasList=async()=>({items:Array.from({length:100},(_,i)=>({userId:String(2000+i),alias:'New'}))});
+    await client.refreshAliases();assert.equal(store.aliasName('123'),'Cached nickname');
+    assert.equal(notices.length,3);
+  }finally{await client.stop();store.close();rmSync(dir,{recursive:true,force:true});}
+});

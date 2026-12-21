@@ -78,6 +78,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,title TEXT,last INTEGER NOT NULL DEFAULT 0,unread INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS messages(chat TEXT NOT NULL,id TEXT NOT NULL,from_me INTEGER NOT NULL,participant TEXT NOT NULL DEFAULT '',sender TEXT,text TEXT NOT NULL,stamp INTEGER NOT NULL,raw TEXT,PRIMARY KEY(chat,id,from_me));
       CREATE INDEX IF NOT EXISTS chat_history ON messages(chat,stamp);
+      CREATE TABLE IF NOT EXISTS friend_aliases(uid TEXT PRIMARY KEY,alias TEXT NOT NULL);
     `);
   }
   transaction(fn){
@@ -93,7 +94,7 @@ export class Store {
   }
   message(m,{notify=false,active=null}={}){
     if(!m||!parseThread(m.chat))return null;
-    // Don't overwrite a friend alias previously synced from the directory.
+    // Profile names and aliases are stored separately. Incoming messages can fill a missing profile name.
     const known=this.getChat(m.chat);
     this.chat({id:m.chat,name:!known?.title&&!m.from_me&&!isGroup(m.chat)?m.sender:null,last:m.stamp});
     const count=this.db.prepare('INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,?,?)').run(m.chat,m.id,m.from_me,m.participant||'',m.sender||null,safeText(m.text),m.stamp,m.raw||null).changes;
@@ -104,10 +105,37 @@ export class Store {
     if(notify&&!m.from_me&&active!==m.chat)this.db.prepare('UPDATE chats SET unread=unread+1 WHERE id=?').run(m.chat);
     return m;
   }
-  chats(){return this.db.prepare(`SELECT *,COALESCE(title,CASE WHEN id LIKE 'group:%' THEN 'Group ' ELSE 'User ' END || substr(id,instr(id,':')+1)) AS name FROM chats ORDER BY last DESC,COALESCE(title,id) COLLATE NOCASE,id`).all();}
-  getChat(id){return this.db.prepare(`SELECT *,COALESCE(title,CASE WHEN id LIKE 'group:%' THEN 'Group ' ELSE 'User ' END || substr(id,instr(id,':')+1)) AS name FROM chats WHERE id=?`).get(id);}
+  replaceAliases(items){
+    const rows=new Map();
+    for(const item of items){
+      const uid=validUid(item?.userId);
+      if(!uid||typeof item?.alias!=='string')throw new Error('Invalid alias entry.');
+      const alias=safeLine(item.alias);
+      if(alias)rows.set(uid,alias);
+      else rows.delete(uid);
+    }
+    // Replace only after a complete, validated server snapshot.
+    this.transaction(()=>{
+      this.db.exec('DELETE FROM friend_aliases');
+      const insert=this.db.prepare('INSERT INTO friend_aliases VALUES (?,?)');
+      for(const [uid,alias] of rows)insert.run(uid,alias);
+    });
+  }
+  aliasName(uid){
+    uid=validUid(uid);
+    return uid?this.db.prepare('SELECT alias FROM friend_aliases WHERE uid=?').get(uid)?.alias??null:null;
+  }
+  chats(){
+    return this.db.prepare(`SELECT c.*,COALESCE(a.alias,c.title,CASE WHEN c.id LIKE 'group:%' THEN 'Group ' ELSE 'User ' END || substr(c.id,instr(c.id,':')+1)) AS name
+      FROM chats c LEFT JOIN friend_aliases a ON c.id LIKE 'user:%' AND a.uid=substr(c.id,6)
+      ORDER BY c.last DESC,COALESCE(a.alias,c.title,c.id) COLLATE NOCASE,c.id`).all();
+  }
+  getChat(id){
+    return this.db.prepare(`SELECT c.*,COALESCE(a.alias,c.title,CASE WHEN c.id LIKE 'group:%' THEN 'Group ' ELSE 'User ' END || substr(c.id,instr(c.id,':')+1)) AS name
+      FROM chats c LEFT JOIN friend_aliases a ON c.id LIKE 'user:%' AND a.uid=substr(c.id,6) WHERE c.id=?`).get(id);
+  }
   history(id,limit=50){return this.db.prepare('SELECT * FROM (SELECT rowid AS seq,* FROM messages WHERE chat=? ORDER BY stamp DESC,rowid DESC LIMIT ?) ORDER BY stamp ASC,seq ASC').all(id,limit);}
   markRead(id){this.db.prepare('UPDATE chats SET unread=0 WHERE id=?').run(id);}
-  clear(){this.db.exec('DELETE FROM messages; DELETE FROM chats; VACUUM;');}
+  clear(){this.db.exec('DELETE FROM messages; DELETE FROM chats; DELETE FROM friend_aliases; VACUUM;');}
   close(){this.db.close();}
 }

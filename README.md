@@ -1,4 +1,4 @@
-# Terminal Chat — v0.3.1
+# Terminal Chat — v0.3.2
 
 Một project CLI thống nhất cho WhatsApp và Zalo. Shared command-line interface, tìm kiếm, phân trang, media renderer và quản lý lock; adapter, session và database riêng theo từng provider. Kế thừa WA Chat v0.2 và Zalo Chat v0.1.
 
@@ -120,6 +120,12 @@ Trong chat:
 
 Chỉ các index đang hiển thị mới được chọn. Khi tin nhắn mới đến, app không tự dịch số index đang đọc. Draft được giữ khi message/preview realtime đến.
 
+## Tên gợi nhớ Zalo (v0.3.2)
+
+Khi khởi động, Zalo adapter tải danh sách nickname/tên gợi nhớ cá nhân bằng `getAliasList(count,page)` của zca-js, phân trang tối đa 20 trang (100 mục/trang). Nếu có nickname, CLI ưu tiên nickname ở danh sách chat, danh bạ, tên khi mở chat, thông báo và tên người gửi trong group; nếu không có thì dùng tên profile như trước. Tìm kiếm nhận cả nickname lẫn tên gốc.
+
+Nickname chỉ đọc từ Zalo, không thay đổi tên trên Zalo. Một bảng cache bổ sung lưu nickname riêng, giữ nguyên profile name và lịch sử. Khi đồng bộ đầy đủ, nickname đã xóa trên Zalo cũng được xóa trong cache; nếu đồng bộ lỗi/không đầy đủ, giữ cache cũ. Sau khi đổi tên gợi nhớ trên Zalo, mở lại CLI để tải danh sách mới, đợi đồng bộ, bấm R để làm mới danh sách. Không cần logout hoặc quét QR lại nếu session còn hiệu lực. Chưa kiểm chứng với tài khoản Zalo thực tế; đã test với response mô phỏng SDK.
+
 ## Tên contact WhatsApp (v0.3.1)
 
 WhatsApp có thể đồng bộ chat bằng LID thay vì JID số điện thoại. CLI dùng mapping do Baileys cung cấp (history, sự kiện live và mapping cache đã lưu), tên contact, display name và push name để hiển thị tên kể cả khi cache cũ chứa ID. Tên group sender được resolve từ contact nếu có. Nếu WhatsApp chưa cung cấp tên, CLI chỉ hiển thị số điện thoại **đã có mapping**, hoặc `Unknown contact (LID ...)` — không tự suy ra số điện thoại từ LID.
@@ -205,7 +211,7 @@ Chỉ load adapter provider đã chọn khi chạy. Provider descriptor chứa l
 npm test
 ```
 
-45 tests gồm 39 regression tests và 6 test sửa đồng bộ tên WhatsApp. 32 test V0.2 bao gồm 24 regression tests và 8 test cho slash commands, recent, upload payload, optimistic update, lỗi gửi, echo dedup, clipboard bằng mock và xác nhận/hủy. Đã kiểm tra demo bằng pseudo-terminal. Chưa kiểm chứng gửi file/ảnh thật và clipboard macOS thật (mock command).
+49 tests gồm 45 regression tests và 4 test đồng bộ tên gợi nhớ Zalo (pagination, thay đổi/xóa, cache và lỗi sync). 32 test V0.2 bao gồm 24 regression tests và 8 test cho slash commands, recent, upload payload, optimistic update, lỗi gửi, echo dedup, clipboard bằng mock và xác nhận/hủy. Đã kiểm tra demo bằng pseudo-terminal. Chưa kiểm chứng gửi file/ảnh thật và clipboard macOS thật (mock command).
 
 Chưa dùng tài khoản WhatsApp/Zalo thật để login hoặc gửi/nhận trong quá trình tích hợp. Prebuilt Sharp đã cài và test trên Linux; macOS cần test thực tế. Cả @whiskeysockets/baileys (7.2.4) và zca-js (2.4.0) là API không chính thức có thể thay đổi hoặc gây hạn chế tài khoản; ưu tiên tài khoản test, không dùng spam hoặc bulk automation. Core giữ API behavior của các phiên bản standalone.
 

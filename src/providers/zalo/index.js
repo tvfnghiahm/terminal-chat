@@ -9,6 +9,7 @@ export const platform={
   qrPrompt:'Scan this QR using Zalo on your phone > QR scanner:',
   sessionPath:dir=>join(dir,'session.json'),
   isGroup,displayName:c=>c.name,mediaKind,
+  senderName:(store,m)=>store.aliasName(m.participant)||m.sender||m.participant||'Member',
   createStore:path=>new Store(path),
   createClient:(store,dir)=>new ZaloClient(store,dir),
   createDemo:store=>new Demo(store)

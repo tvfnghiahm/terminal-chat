@@ -21,7 +21,7 @@ export function parseCommand(line){
 }
 export function filteredChats(store,platform,mode,search,displayName){
   const normalize=s=>String(s||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/đ/gi,'d').toLowerCase();
-  return store.chats().filter(c=>(platform.id!=='zalo'||search||mode==='contacts'||c.last>0)&&(!search||normalize(displayName(c)).includes(normalize(search))));
+  return store.chats().filter(c=>(platform.id!=='zalo'||search||mode==='contacts'||c.last>0)&&(!search||normalize(displayName(c)).includes(normalize(search))||(platform.id==='zalo'&&normalize(c.title).includes(normalize(search)))));
 }
 
 // Both stores track unread counts and order by most recent activity. Do not
